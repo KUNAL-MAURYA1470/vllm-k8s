@@ -1,0 +1,52 @@
+# kube-prometheus-stack Helm values for vLLM MI300X platform
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: local-path
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 20Gi
+    # Scrape vLLM metrics
+    additionalScrapeConfigs:
+      - job_name: vllm
+        static_configs:
+          - targets: ["vllm.vllm.svc.cluster.local:8000"]
+        metrics_path: /metrics
+        scrape_interval: 15s
+        scrape_timeout: 10s
+
+grafana:
+  enabled: true
+  adminPassword: admin123   # Override via --set grafana.adminPassword=<password>
+  service:
+    type: NodePort
+    nodePort: 30300
+  persistence:
+    enabled: true
+    storageClassName: local-path
+    size: 5Gi
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: default
+          orgId: 1
+          folder: ""
+          type: file
+          disableDeletion: false
+          editable: true
+          options:
+            path: /var/lib/grafana/dashboards/default
+
+alertmanager:
+  enabled: false   # Disable for single-node simplicity
+
+nodeExporter:
+  enabled: true
+
+kubeStateMetrics:
+  enabled: true

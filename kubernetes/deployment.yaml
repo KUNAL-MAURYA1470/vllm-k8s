@@ -1,0 +1,151 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vllm
+  namespace: ${NAMESPACE}
+  labels:
+    app: vllm
+    version: "1.0"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: vllm
+  template:
+    metadata:
+      labels:
+        app: vllm
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "${VLLM_PORT}"
+        prometheus.io/path: "/metrics"
+    spec:
+      # Allow scheduling on control-plane node (single-node cluster)
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+        - key: node-role.kubernetes.io/master
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: vllm
+          image: ${VLLM_IMAGE}
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: ${VLLM_PORT}
+              protocol: TCP
+          command:
+            - python3
+            - -m
+            - vllm.entrypoints.openai.api_server
+          args:
+            - --model=$(MODEL_ID)
+            - --host=0.0.0.0
+            - --port=$(PORT)
+            - --tensor-parallel-size=$(TENSOR_PARALLEL_SIZE)
+            - --gpu-memory-utilization=$(GPU_MEMORY_UTILIZATION)
+            - --max-model-len=$(MAX_MODEL_LEN)
+            - --max-num-seqs=$(MAX_NUM_SEQS)
+            - --dtype=$(DTYPE)
+            - --download-dir=/models
+            - --trust-remote-code
+          env:
+            - name: MODEL_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: vllm-config
+                  key: MODEL_ID
+            - name: TENSOR_PARALLEL_SIZE
+              valueFrom:
+                configMapKeyRef:
+                  name: vllm-config
+                  key: TENSOR_PARALLEL_SIZE
+            - name: GPU_MEMORY_UTILIZATION
+              valueFrom:
+                configMapKeyRef:
+                  name: vllm-config
+                  key: GPU_MEMORY_UTILIZATION
+            - name: MAX_MODEL_LEN
+              valueFrom:
+                configMapKeyRef:
+                  name: vllm-config
+                  key: MAX_MODEL_LEN
+            - name: MAX_NUM_SEQS
+              valueFrom:
+                configMapKeyRef:
+                  name: vllm-config
+                  key: MAX_NUM_SEQS
+            - name: DTYPE
+              valueFrom:
+                configMapKeyRef:
+                  name: vllm-config
+                  key: DTYPE
+            - name: PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: vllm-config
+                  key: PORT
+            - name: HUGGING_FACE_HUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hf-token
+                  key: token
+                  optional: true
+            # ROCm environment
+            - name: HSA_OVERRIDE_GFX_VERSION
+              value: "9.4.2"
+            - name: ROCR_VISIBLE_DEVICES
+              value: "all"
+          volumeMounts:
+            - name: model-storage
+              mountPath: /models
+            - name: dshm
+              mountPath: /dev/shm
+          resources:
+            requests:
+              cpu: "${CPU_REQUEST}"
+              memory: "${MEMORY_REQUEST}"
+              amd.com/gpu: "${GPU_COUNT}"
+            limits:
+              cpu: "${CPU_LIMIT}"
+              memory: "${MEMORY_LIMIT}"
+              amd.com/gpu: "${GPU_COUNT}"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: ${VLLM_PORT}
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            failureThreshold: 20
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: ${VLLM_PORT}
+            initialDelaySeconds: 120
+            periodSeconds: 30
+            failureThreshold: 5
+            timeoutSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /health
+              port: ${VLLM_PORT}
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 60   # 15 min for model download
+            timeoutSeconds: 10
+      volumes:
+        - name: model-storage
+          persistentVolumeClaim:
+            claimName: vllm-models-pvc
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+      # Ensure GPU device files are accessible
+      securityContext:
+        supplementalGroups:
+          - 44    # video group
+          - 109   # render group

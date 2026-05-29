@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vllm-config
+  namespace: ${NAMESPACE}
+data:
+  MODEL_ID: "${MODEL_ID}"
+  TENSOR_PARALLEL_SIZE: "${TENSOR_PARALLEL_SIZE}"
+  GPU_MEMORY_UTILIZATION: "${GPU_MEMORY_UTILIZATION}"
+  MAX_MODEL_LEN: "${MAX_MODEL_LEN}"
+  MAX_NUM_SEQS: "${MAX_NUM_SEQS}"
+  DTYPE: "${DTYPE}"
+  PORT: "${VLLM_PORT}"
